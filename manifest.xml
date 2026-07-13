@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp
+  xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+  xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+  xsi:type="TaskPaneApp">
+
+  <Id>bedc4fb8-ccda-4631-babf-6a14a67c5a04</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>Terry</ProviderName>
+  <DefaultLocale>zh-CN</DefaultLocale>
+  <DisplayName DefaultValue="Figure Fit" />
+  <Description DefaultValue="等比例排布并铺满幻灯片上的多张 figure,支持预览与拖拽。" />
+
+  <!-- REPLACE the host below with your own https host (see README). -->
+  <IconUrl DefaultValue="https://YOURNAME.github.io/ppt-figure-fit/figfit-icon-32.png" />
+  <HighResolutionIconUrl DefaultValue="https://YOURNAME.github.io/ppt-figure-fit/figfit-icon-80.png" />
+
+  <Hosts>
+    <Host Name="Presentation" />
+  </Hosts>
+
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://YOURNAME.github.io/ppt-figure-fit/taskpane.html" />
+  </DefaultSettings>
+
+  <Permissions>ReadWriteDocument</Permissions>
+
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Presentation">
+        <DesktopFormFactor>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="FigFit.Group">
+                <Label resid="Group.Label" />
+                <Control xsi:type="Button" id="FigFit.OpenBtn">
+                  <Label resid="Btn.Label" />
+                  <Supertip>
+                    <Title resid="Btn.Label" />
+                    <Description resid="Btn.Tip" />
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16" />
+                    <bt:Image size="32" resid="Icon.32" />
+                    <bt:Image size="80" resid="Icon.80" />
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>FigFitTaskpane</TaskpaneId>
+                    <SourceLocation resid="Taskpane.Url" />
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+
+    <Resources>
+      <bt:Images>
+        <!-- REPLACE the host below with your own https host. -->
+        <bt:Image id="Icon.16" DefaultValue="https://YOURNAME.github.io/ppt-figure-fit/figfit-icon-16.png" />
+        <bt:Image id="Icon.32" DefaultValue="https://YOURNAME.github.io/ppt-figure-fit/figfit-icon-32.png" />
+        <bt:Image id="Icon.80" DefaultValue="https://YOURNAME.github.io/ppt-figure-fit/figfit-icon-80.png" />
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="Taskpane.Url" DefaultValue="https://YOURNAME.github.io/ppt-figure-fit/taskpane.html" />
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="Group.Label" DefaultValue="Figure Fit" />
+        <bt:String id="Btn.Label" DefaultValue="排布 figure" />
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="Btn.Tip" DefaultValue="打开 Figure Fit 面板,预览、拖拽并等比例铺满当前页的图。" />
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>

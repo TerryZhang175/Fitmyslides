@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Figure Fit</title>
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <style>
+    :root {
+      --accent: #2563a8;
+      --border: #d6d9de;
+      --bg: #ffffff;
+      --muted: #6b7078;
+      --fig: #cfe0f2;
+      --fig-border: #2563a8;
+      --sel: #f0a020;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+      color: #1f2328;
+      background: var(--bg);
+    }
+    .wrap { padding: 10px 12px 20px; }
+    h1 { font-size: 15px; margin: 4px 0 8px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+    .row label { color: var(--muted); }
+    input[type="number"] { width: 56px; padding: 3px 5px; border: 1px solid var(--border); border-radius: 5px; }
+    select { padding: 3px 5px; border: 1px solid var(--border); border-radius: 5px; }
+    button {
+      border: 1px solid var(--border);
+      background: #f6f7f9;
+      border-radius: 6px;
+      padding: 6px 10px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    button:hover { background: #eef0f3; }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    button.primary:hover { filter: brightness(1.06); }
+    button:disabled { opacity: .5; cursor: default; }
+    .btnrow { display: flex; gap: 8px; margin: 8px 0; }
+    #stage {
+      position: relative;
+      width: 100%;
+      background: #fafbfc;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      margin: 8px 0;
+      overflow: hidden;
+      touch-action: none;
+    }
+    .fig {
+      position: absolute;
+      background: var(--fig);
+      border: 1.5px solid var(--fig-border);
+      border-radius: 2px;
+      cursor: move;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      color: #1f3d63;
+      overflow: hidden;
+      user-select: none;
+    }
+    .fig.sel { outline: 2px solid var(--sel); outline-offset: -2px; }
+    .fig .lbl { pointer-events: none; padding: 0 3px; text-align: center; line-height: 1.1; }
+    .handle {
+      position: absolute;
+      right: -1px; bottom: -1px;
+      width: 14px; height: 14px;
+      background: var(--fig-border);
+      border: 2px solid #fff;
+      border-radius: 3px;
+      cursor: nwse-resize;
+    }
+    .hint { color: var(--muted); font-size: 12px; margin: 4px 0; line-height: 1.4; }
+    #status { font-size: 12px; margin-top: 8px; min-height: 16px; }
+    #status.err { color: #b42318; }
+    #status.ok { color: #1a7f37; }
+    .sep { height: 1px; background: var(--border); margin: 10px 0; border: 0; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Figure Fit</h1>
+
+    <div class="btnrow">
+      <button id="btnRead">从幻灯片读取</button>
+      <button id="btnAuto" class="primary">自动铺满</button>
+    </div>
+
+    <div class="row">
+      <label>版面</label>
+      <select id="slideSize">
+        <option value="960x540">16:9 (960x540 pt)</option>
+        <option value="720x540">4:3 (720x540 pt)</option>
+        <option value="1280x720">16:9 大 (1280x720 pt)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>边距</label><input id="margin" type="number" value="18" step="1" />
+      <label>间距</label><input id="gap" type="number" value="8" step="1" />
+      <label>顶部留白</label><input id="topReserve" type="number" value="0" step="1" />
+      <span class="hint">单位 pt</span>
+    </div>
+    <div class="row">
+      <label>布局</label>
+      <select id="objective">
+        <option value="balanced">自动 - 均衡(推荐)</option>
+        <option value="area">自动 - 面积最大</option>
+        <option value="manual">手动指定行</option>
+      </select>
+      <input id="manualRows" type="text" value="3,3,3" style="width:76px;padding:3px 5px;border:1px solid var(--border);border-radius:5px;" />
+    </div>
+    <div class="row">
+      <label><input id="allShapes" type="checkbox" /> 包含所有 shape(不只图片)</label>
+    </div>
+
+    <div id="stage"></div>
+
+    <div class="hint">
+      拖动方块 = 移动位置;拖右下角手柄 = 等比例缩放(宽高比锁定,不裁剪不变形)。
+      先"从幻灯片读取"载入当前页的图,排好后点"应用到幻灯片"写回。
+    </div>
+
+    <hr class="sep" />
+    <button id="btnApply" class="primary" style="width:100%;padding:9px;">应用到幻灯片</button>
+    <div id="status"></div>
+  </div>
+
+<script>
+"use strict";
+
+/* ---------- state ---------- */
+let SLIDE_W = 960, SLIDE_H = 540;         // points
+let figures = [];                          // {id, name, aspect, x, y, w, h}  in slide points
+let selected = null;
+let scale = 1;                             // preview px per slide point
+
+const $ = id => document.getElementById(id);
+const stage = () => $("stage");
+
+/* ---------- Office bootstrap ---------- */
+Office.onReady(info => {
+  if (info.host === Office.HostType.PowerPoint) {
+    wireUI();
+    setStatus("就绪。点「从幻灯片读取」开始。", "");
+  } else {
+    setStatus("请在 PowerPoint 中打开此加载项。", "err");
+  }
+});
+
+function wireUI() {
+  $("btnRead").onclick = readFromSlide;
+  $("btnAuto").onclick = () => { autoFill(); render(); };
+  $("btnApply").onclick = applyToSlide;
+  $("slideSize").onchange = () => {
+    const [w, h] = $("slideSize").value.split("x").map(Number);
+    SLIDE_W = w; SLIDE_H = h; render();
+  };
+  window.addEventListener("resize", render);
+}
+
+function setStatus(msg, cls) {
+  const s = $("status");
+  s.textContent = msg;
+  s.className = cls || "";
+}
+
+/* ---------- read pictures from the selected slide ---------- */
+async function readFromSlide() {
+  try {
+    await PowerPoint.run(async ctx => {
+      const slides = ctx.presentation.getSelectedSlides();
+      slides.load("items");
+      await ctx.sync();
+      if (slides.items.length === 0) throw new Error("没有选中的幻灯片");
+      const shapes = slides.items[0].shapes;
+      shapes.load("items/id,items/type,items/left,items/top,items/width,items/height,items/name");
+      await ctx.sync();
+
+      const wantAll = $("allShapes").checked;
+      const picked = shapes.items.filter(s => {
+        if (wantAll) return true;
+        // ShapeType.image is the picture type; enum name may vary by build,
+        // so accept either the enum or the string.
+        return s.type === PowerPoint.ShapeType.image || s.type === "Image" || s.type === "image";
+      });
+
+      figures = picked.map((s, i) => ({
+        id: s.id,
+        name: s.name || ("图 " + (i + 1)),
+        x: s.left, y: s.top, w: s.width, h: s.height,
+        aspect: (s.height > 0 ? s.width / s.height : 1)
+      }));
+    });
+
+    if (figures.length === 0) {
+      setStatus("这一页没读到图片。可勾选「包含所有 shape」再试。", "err");
+    } else {
+      setStatus("读到 " + figures.length + " 个对象。", "ok");
+    }
+    render();
+  } catch (e) {
+    setStatus("读取失败:" + e.message, "err");
+  }
+}
+
+/* ---------- auto-fill: row-partition optimiser ----------
+   objective:
+     "balanced" -> maximise the SMALLEST picture's area (maximin).
+                   Avoids the 6+3 trap where one row is squeezed tiny and the
+                   other is huge -- i.e. two different magnifications on one page.
+     "area"     -> maximise TOTAL picture area (packs more ink, uneven scales).
+     "manual"   -> use exactly the row sizes you typed, e.g. 3,3,3
+------------------------------------------------------------ */
+function autoFill() {
+  if (figures.length === 0) { setStatus("先读取图片。", "err"); return; }
+
+  const margin = num("margin"), gap = num("gap"), topReserve = num("topReserve");
+  const mode = $("objective").value;
+  const left0 = margin, top0 = margin + topReserve;
+  const W = SLIDE_W - 2 * margin;
+  const H = SLIDE_H - 2 * margin - topReserve;
+  if (W <= 0 || H <= 0) { setStatus("边距/留白太大,没有可用区域。", "err"); return; }
+
+  // reading order: current top, then current left
+  const order = figures.slice().sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  const aspects = order.map(f => f.aspect);
+  const n = order.length;
+
+  let chosen = null; // {rows, heights}
+
+  if (mode === "manual") {
+    const counts = $("manualRows").value.split(/[,\s]+/)
+      .map(v => parseInt(v, 10)).filter(v => v > 0);
+    const total = counts.reduce((a, b) => a + b, 0);
+    if (total !== n) {
+      setStatus("手动行数之和 " + total + " 与图片数 " + n + " 不符。", "err");
+      return;
+    }
+    const rows = [];
+    let s = 0;
+    for (const c of counts) { rows.push([s, s + c]); s += c; }
+    const sol = solveRows(aspects, rows, W, H, gap);
+    if (!sol) { setStatus("这个行划分放不下,试试减小间距。", "err"); return; }
+    chosen = { rows, heights: sol.heights };
+  } else {
+    let best = null;
+    for (const rows of rowPartitions(n)) {
+      const sol = solveRows(aspects, rows, W, H, gap);
+      if (!sol) continue;
+      const score = (mode === "area") ? sol.area : sol.minArea;
+      if (!best || score > best.score) best = { score, rows, heights: sol.heights };
+    }
+    if (!best) { setStatus("放不下,试试减小间距。", "err"); return; }
+    chosen = { rows: best.rows, heights: best.heights };
+  }
+
+  // place, centred both axes
+  const { rows, heights } = chosen;
+  const totalH = heights.reduce((s, h) => s + h, 0) + (rows.length - 1) * gap;
+  let y = top0 + (H - totalH) / 2;
+  for (let r = 0; r < rows.length; r++) {
+    const [s, e] = rows[r], h = heights[r];
+    const widths = [];
+    for (let i = s; i < e; i++) widths.push(aspects[i] * h);
+    const rowW = widths.reduce((a, b) => a + b, 0) + (e - s - 1) * gap;
+    let x = left0 + (W - rowW) / 2;
+    for (let i = s; i < e; i++) {
+      const f = order[i];
+      f.x = x; f.y = y; f.w = widths[i - s]; f.h = h;
+      x += widths[i - s] + gap;
+    }
+    y += h + gap;
+  }
+
+  const sol = solveRows(aspects, rows, W, H, gap);
+  const shape = rows.map(([s, e]) => e - s).join("+");
+  const spread = Math.max(...heights) / Math.min(...heights);
+  setStatus("布局 " + shape +
+            " | 面积占用 " + (sol.area / (W * H) * 100).toFixed(1) + "%" +
+            " | 行高比 " + spread.toFixed(2) + "x", "ok");
+}
+
+function* rowPartitions(n) {
+  // every way to cut 0..n into consecutive rows
+  const cutsChoices = (1 << (n - 1));
+  for (let mask = 0; mask < cutsChoices; mask++) {
+    const bounds = [0];
+    for (let i = 1; i < n; i++) if (mask & (1 << (i - 1))) bounds.push(i);
+    bounds.push(n);
+    const rows = [];
+    for (let i = 0; i < bounds.length - 1; i++) rows.push([bounds[i], bounds[i + 1]]);
+    yield rows;
+  }
+}
+
+function solveRows(aspects, rows, W, H, gap) {
+  const k = rows.length;
+  const availH = H - (k - 1) * gap;
+  if (availH <= 0) return null;
+  const heights = [];
+  for (const [s, e] of rows) {
+    const ni = e - s;
+    const availW = W - (ni - 1) * gap;
+    if (availW <= 0) return null;
+    let sumA = 0;
+    for (let i = s; i < e; i++) sumA += aspects[i];
+    heights.push(availW / sumA);
+  }
+  let sumH = heights.reduce((a, b) => a + b, 0);
+  if (sumH > availH) {
+    const f = availH / sumH;
+    for (let i = 0; i < heights.length; i++) heights[i] *= f;
+  }
+  let area = 0, minArea = Infinity;
+  for (let r = 0; r < rows.length; r++) {
+    const [s, e] = rows[r], h = heights[r];
+    for (let i = s; i < e; i++) {
+      const a = aspects[i] * h * h;
+      area += a;
+      if (a < minArea) minArea = a;
+    }
+  }
+  return { area, minArea, heights };
+}
+
+/* ---------- preview rendering ---------- */
+function render() {
+  const st = stage();
+  const cw = st.clientWidth || 300;
+  scale = cw / SLIDE_W;
+  st.style.height = (SLIDE_H * scale) + "px";
+  st.innerHTML = "";
+
+  figures.forEach(f => {
+    const el = document.createElement("div");
+    el.className = "fig" + (f === selected ? " sel" : "");
+    el.style.left = (f.x * scale) + "px";
+    el.style.top = (f.y * scale) + "px";
+    el.style.width = (f.w * scale) + "px";
+    el.style.height = (f.h * scale) + "px";
+
+    const lbl = document.createElement("div");
+    lbl.className = "lbl";
+    lbl.textContent = f.name;
+    el.appendChild(lbl);
+
+    const handle = document.createElement("div");
+    handle.className = "handle";
+    el.appendChild(handle);
+
+    el.addEventListener("pointerdown", ev => startDrag(ev, f, el, false));
+    handle.addEventListener("pointerdown", ev => startDrag(ev, f, el, true));
+
+    st.appendChild(el);
+  });
+}
+
+/* ---------- drag (move) and resize (locked aspect) ---------- */
+function startDrag(ev, f, el, isResize) {
+  ev.preventDefault();
+  ev.stopPropagation();
+  selected = f;
+  document.querySelectorAll(".fig").forEach(n => n.classList.remove("sel"));
+  el.classList.add("sel");
+
+  const startX = ev.clientX, startY = ev.clientY;
+  const orig = { x: f.x, y: f.y, w: f.w, h: f.h };
+  el.setPointerCapture(ev.pointerId);
+
+  function move(e) {
+    const dx = (e.clientX - startX) / scale;
+    const dy = (e.clientY - startY) / scale;
+    if (isResize) {
+      let w = Math.max(10, orig.w + dx);
+      let h = w / f.aspect;                 // aspect locked
+      if (orig.x + w > SLIDE_W) { w = SLIDE_W - orig.x; h = w / f.aspect; }
+      if (orig.y + h > SLIDE_H) { h = SLIDE_H - orig.y; w = h * f.aspect; }
+      f.w = w; f.h = h;
+    } else {
+      f.x = clamp(orig.x + dx, 0, SLIDE_W - f.w);
+      f.y = clamp(orig.y + dy, 0, SLIDE_H - f.h);
+    }
+    // live update this element only (cheap)
+    el.style.left = (f.x * scale) + "px";
+    el.style.top = (f.y * scale) + "px";
+    el.style.width = (f.w * scale) + "px";
+    el.style.height = (f.h * scale) + "px";
+  }
+  function up(e) {
+    el.releasePointerCapture(ev.pointerId);
+    el.removeEventListener("pointermove", move);
+    el.removeEventListener("pointerup", up);
+  }
+  el.addEventListener("pointermove", move);
+  el.addEventListener("pointerup", up);
+}
+
+/* ---------- write geometry back to the slide ---------- */
+async function applyToSlide() {
+  if (figures.length === 0) { setStatus("没有可应用的图。", "err"); return; }
+  try {
+    await PowerPoint.run(async ctx => {
+      const slides = ctx.presentation.getSelectedSlides();
+      slides.load("items");
+      await ctx.sync();
+      if (slides.items.length === 0) throw new Error("没有选中的幻灯片");
+      const shapes = slides.items[0].shapes;
+      shapes.load("items/id");
+      await ctx.sync();
+
+      const byId = {};
+      shapes.items.forEach(s => { byId[s.id] = s; });
+      let hit = 0;
+      figures.forEach(f => {
+        const s = byId[f.id];
+        if (s) { s.left = f.x; s.top = f.y; s.width = f.w; s.height = f.h; hit++; }
+      });
+      await ctx.sync();
+      setStatus("已写回 " + hit + " 个对象。", "ok");
+    });
+  } catch (e) {
+    setStatus("应用失败:" + e.message, "err");
+  }
+}
+
+/* ---------- helpers ---------- */
+function num(id) { const v = parseFloat($(id).value); return isNaN(v) ? 0 : v; }
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+</script>
+</body>
+</html>
